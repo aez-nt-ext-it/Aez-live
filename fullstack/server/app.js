@@ -9,6 +9,7 @@ import { report, csv, safeCell, sheetRows, monthlySummary } from './reports.js';
 import { runMaintenance } from './worker.js';
 
 export const hash = value => createHash('sha256').update(value).digest('hex');
+const persistentAdmin = email => email === 'mauryashraddha333@gmail.com';
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '');
 
 export function createApp(db, config = {}) {
@@ -44,8 +45,8 @@ export function createApp(db, config = {}) {
     const {rows} = await db.query('SELECT * FROM users WHERE email=$1 AND enabled=true',[email]);
     if (!rows.length) fail('This email is not registered. Contact your admin.',403);
     const token = randomBytes(32).toString('hex');
-    await db.query("INSERT INTO sessions(token_hash,email,expires_at) VALUES($1,$2,now()+interval '30 days')",[hash(token),email]);
-    res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:30*86400000,path:'/'});
+    await db.query("INSERT INTO sessions(token_hash,email,expires_at) VALUES($1,$2,CASE WHEN $3 THEN 'infinity'::timestamptz ELSE now()+interval '30 days' END)",[hash(token),email,persistentAdmin(email) && rows[0].admin]);
+    res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:(persistentAdmin(email) && rows[0].admin ? 400 : 30)*86400000,path:'/'});
     res.json({status:'success'});
   });
   app.use('/api', async (req,res,next) => {
@@ -54,6 +55,12 @@ export function createApp(db, config = {}) {
     if (!token) fail('Please sign in.',401);
     const {rows} = await db.query('SELECT u.* FROM sessions s JOIN users u USING(email) WHERE s.token_hash=$1 AND s.expires_at>now() AND u.enabled=true',[hash(token)]);
     if (!rows.length) fail('Please sign in again.',401);
+    if (persistentAdmin(rows[0].email) && rows[0].admin) {
+      await db.query("UPDATE sessions SET expires_at='infinity'::timestamptz WHERE token_hash=$1 AND expires_at<>'infinity'::timestamptz",[hash(token)]);
+      res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:400*86400000,path:'/'});
+    }
+    const renewed = await db.query("UPDATE sessions SET expires_at=now()+interval '30 days' WHERE token_hash=$1 AND expires_at<now()+interval '29 days' RETURNING token_hash",[hash(token)]);
+    if (renewed.rows.length) res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:30*86400000,path:'/'});
     req.user=rows[0]; req.sessionHash=hash(token); next();
   });
   app.get('/api/auth/me',(req,res)=>res.json({status:'success',email:req.user.email,isEmp:req.user.roles.includes('emp'),isTeach:req.user.roles.includes('teach'),isAdmin:req.user.admin,authorized:true}));

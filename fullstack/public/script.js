@@ -737,6 +737,9 @@ function legacyTriggerLeave() {
 // Final control renderer. Kept below the older functions so this clean version wins.
 function renderControls(status) {
     const container = document.getElementById('controls');
+    const renderKey = JSON.stringify([status, currentRole, currentUser, isAdmin, resumeRequestPending, adminRequests]);
+    if (container.dataset.renderKey === renderKey && container.childElementCount) return;
+    container.dataset.renderKey = renderKey;
     if (status === 'UNAUTHORIZED') {
         container.innerHTML = (isAdmin ? renderAdminApprovals() : '') + `<button disabled class="w-full bg-slate-100 text-slate-400 py-3 rounded-xl font-semibold text-sm border border-slate-200">Unauthorized for this tab</button>`;
         return;

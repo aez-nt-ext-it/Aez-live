@@ -1,4 +1,4 @@
-import {chromium} from '@playwright/test';
+import {chromium, webkit} from '@playwright/test';
 import {mkdir} from 'node:fs/promises';
 import {openDb,migrate} from '../server/db.js';
 import {createApp} from '../server/app.js';
@@ -14,7 +14,9 @@ let origin;
 const app=createApp(db,{origin:'http://localhost:3199',verifyToken:async()=>({email:'admin@example.com',email_verified:true})});
 const server=app.listen(3199,'127.0.0.1');
 await new Promise(resolve=>server.once('listening',resolve));origin='http://localhost:3199';
-const browser=await chromium.launch({channel:'msedge',headless:true});
+const browser=process.env.TEST_BROWSER==='webkit'
+  ? await webkit.launch({headless:true})
+  : await chromium.launch({channel:'msedge',headless:true});
 await mkdir('test-results',{recursive:true});
 try{
   const context=await browser.newContext();
@@ -52,5 +54,15 @@ try{
   await page.setViewportSize({width:360,height:640});await page.screenshot({path:'test-results/mobile-small.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(errors,[]);
+  const savedSession = await context.storageState();
+  assert.ok(savedSession.cookies.some(c=>c.name==='aez_session' && c.httpOnly && c.expires>Date.now()/1000));
+  await context.close();
+  const reopened = await browser.newContext({storageState:savedSession});
+  const reopenedPage = await reopened.newPage();
+  await reopenedPage.goto(origin);
+  await reopenedPage.getByRole('button',{name:'Reports',exact:true}).waitFor();
+  await reopenedPage.getByRole('button',{name:'Reports',exact:true}).click();
+  await reopenedPage.locator('#reportResults tbody tr').first().waitFor();
+  await reopened.close();
   console.log('Browser checks passed: attendance, breaks, class start, persistent session, admin XLSX download, desktop/mobile.');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));await db.close();}

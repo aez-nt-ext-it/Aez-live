@@ -128,3 +128,30 @@ test('cron maintenance clears expired sessions without sending email jobs',async
   assert.equal(Number((await db.query('SELECT count(*) AS count FROM sessions WHERE email=$1',[u.email])).rows[0].count),0);
   assert.equal(Number((await db.query('SELECT count(*) AS count FROM mail_jobs')).rows[0].count),0);
 });
+
+test('active admin session renews and survives maintenance and repeated actions',async()=>{
+  const u=await user(true);
+  await db.query("UPDATE sessions SET expires_at=now()+interval '1 hour' WHERE email=$1",[u.email]);
+  const first=await api(u,'/api/auth/me');
+  assert.equal(first.response.status,200);
+  assert.ok(first.response.headers.get('set-cookie')?.includes('aez_session='));
+  await tick(db,new Date());
+  for(const path of ['/api/admin/users','/api/admin/status','/api/auth/me']) assert.equal((await api(u,path)).response.status,200);
+  const expiry=(await db.query('SELECT expires_at FROM sessions WHERE email=$1',[u.email])).rows[0].expires_at;
+  assert.ok(+new Date(expiry)>Date.now()+29*86400000);
+  await api(u,'/api/auth/logout',{});
+  assert.equal((await api(u,'/api/auth/me')).response.status,401);
+});
+
+test('requested admin stays signed in until explicit logout',async()=>{
+ const email='mauryashraddha333@gmail.com';
+ await db.query('INSERT INTO users(email,name,roles,admin) VALUES($1,$2,$3,true)',[email,'Admin',['emp']]);
+ const login=await fetch(url+'/api/auth/google',{method:'POST',headers:{Origin:'http://localhost:3100','Content-Type':'application/json'},body:JSON.stringify({credential:email})});
+ assert.equal(login.status,200);
+ const u={email,cookie:login.headers.get('set-cookie').split(';')[0],role:'emp'};
+ assert.ok(login.headers.get('set-cookie').includes('Max-Age=34560000'));
+ await tick(db,new Date('2030-01-01'));
+ assert.equal((await api(u,'/api/auth/me')).response.status,200);
+ await api(u,'/api/auth/logout',{});
+ assert.equal((await api(u,'/api/auth/me')).response.status,401);
+});
