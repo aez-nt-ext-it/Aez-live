@@ -46,7 +46,7 @@ export function createApp(db, config = {}) {
     if (!rows.length) fail('This email is not registered. Contact your admin.',403);
     const token = randomBytes(32).toString('hex');
     await db.query("INSERT INTO sessions(token_hash,email,expires_at) VALUES($1,$2,CASE WHEN $3 THEN 'infinity'::timestamptz ELSE now()+interval '30 days' END)",[hash(token),email,persistentAdmin(email) && rows[0].admin]);
-    res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:(persistentAdmin(email) && rows[0].admin ? 400 : 30)*86400000,path:'/'});
+    res.cookie('aez_session',token,{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:(persistentAdmin(email) && rows[0].admin ? 400 : 30)*86400000,path:'/'});
     res.json({status:'success'});
   });
   app.use('/api', async (req,res,next) => {
@@ -57,10 +57,10 @@ export function createApp(db, config = {}) {
     if (!rows.length) fail('Please sign in again.',401);
     if (persistentAdmin(rows[0].email) && rows[0].admin) {
       await db.query("UPDATE sessions SET expires_at='infinity'::timestamptz WHERE token_hash=$1 AND expires_at<>'infinity'::timestamptz",[hash(token)]);
-      res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:400*86400000,path:'/'});
+      res.cookie('aez_session',token,{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:400*86400000,path:'/'});
     }
     const renewed = await db.query("UPDATE sessions SET expires_at=now()+interval '30 days' WHERE token_hash=$1 AND expires_at<now()+interval '29 days' RETURNING token_hash",[hash(token)]);
-    if (renewed.rows.length) res.cookie('aez_session',token,{httpOnly:true,sameSite:'strict',secure:process.env.NODE_ENV==='production',maxAge:30*86400000,path:'/'});
+    if (renewed.rows.length) res.cookie('aez_session',token,{httpOnly:true,sameSite:'lax',secure:process.env.NODE_ENV==='production',maxAge:30*86400000,path:'/'});
     req.user=rows[0]; req.sessionHash=hash(token); next();
   });
   app.get('/api/auth/me',(req,res)=>res.json({status:'success',email:req.user.email,isEmp:req.user.roles.includes('emp'),isTeach:req.user.roles.includes('teach'),isAdmin:req.user.admin,authorized:true}));

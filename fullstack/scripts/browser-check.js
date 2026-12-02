@@ -58,9 +58,16 @@ try{
   assert.ok(savedSession.cookies.some(c=>c.name==='aez_session' && c.httpOnly && c.expires>Date.now()/1000));
   await context.close();
   const reopened = await browser.newContext({storageState:savedSession});
+  let firstSessionCheck = true;
+  await reopened.route('**/api/auth/me', async route => {
+    if (!firstSessionCheck) return route.continue();
+    firstSessionCheck = false;
+    return route.fulfill({status:401,contentType:'application/json',body:'{"status":"error","message":"Please sign in."}'});
+  });
   const reopenedPage = await reopened.newPage();
   await reopenedPage.goto(origin);
   await reopenedPage.getByRole('button',{name:'Reports',exact:true}).waitFor();
+  assert.equal(firstSessionCheck,false);
   await reopenedPage.getByRole('button',{name:'Reports',exact:true}).click();
   await reopenedPage.locator('#reportResults tbody tr').first().waitFor();
   await reopened.close();

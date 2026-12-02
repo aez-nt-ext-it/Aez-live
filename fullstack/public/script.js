@@ -127,7 +127,11 @@ async function initializeApp() {
 document.addEventListener('DOMContentLoaded', initializeApp);
 
 async function restoreSession() {
-    const response = await fetch('/api/auth/me', {cache:'no-store', signal: AbortSignal.timeout(12000)});
+    let response = await fetch('/api/auth/me', {cache:'no-store', signal: AbortSignal.timeout(12000)});
+    if (response.status === 401) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await fetch('/api/auth/me', {cache:'no-store', signal: AbortSignal.timeout(12000)});
+    }
     if (response.status === 401) { renderGoogleButton(); return; }
     if (!response.ok) throw new Error('Could not check session');
     const user = await response.json();

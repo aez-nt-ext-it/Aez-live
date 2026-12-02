@@ -148,6 +148,7 @@ test('requested admin stays signed in until explicit logout',async()=>{
  await db.query('INSERT INTO users(email,name,roles,admin) VALUES($1,$2,$3,true)',[email,'Admin',['emp']]);
  const login=await fetch(url+'/api/auth/google',{method:'POST',headers:{Origin:'http://localhost:3100','Content-Type':'application/json'},body:JSON.stringify({credential:email})});
  assert.equal(login.status,200);
+ assert.match(login.headers.get('set-cookie'),/SameSite=Lax/);
  const u={email,cookie:login.headers.get('set-cookie').split(';')[0],role:'emp'};
  assert.ok(login.headers.get('set-cookie').includes('Max-Age=34560000'));
  await tick(db,new Date('2030-01-01'));
